@@ -23,21 +23,32 @@ import com.duckduckgo.autofill.impl.importing.takeout.zip.ZipEntryContentReader.
 import com.duckduckgo.common.utils.DispatcherProvider
 import com.duckduckgo.di.scopes.AppScope
 import com.squareup.anvil.annotations.ContributesBinding
+import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import javax.inject.Inject
 import kotlinx.coroutines.withContext
+import logcat.LogPriority.VERBOSE
 import logcat.LogPriority.WARN
 import logcat.logcat
 
 interface TakeoutBookmarkExtractor {
 
     sealed class ExtractionResult {
-        data class Success(val bookmarkHtmlContent: String) : ExtractionResult()
+        data class Success(val bookmarkHtmlContent: String) : ExtractionResult() {
+            override fun toString(): String {
+                return "ExtractionResult=success"
+            }
+        }
         data class Error(val exception: Exception) : ExtractionResult()
     }
 
     suspend fun extractBookmarksHtml(fileUri: Uri): ExtractionResult
+
+    /**
+     * Extracts bookmarks from ZIP data.
+     */
+    suspend fun extractBookmarksHtml(zipData: ByteArray): ExtractionResult
 }
 
 @ContributesBinding(AppScope::class)
@@ -86,6 +97,29 @@ class TakeoutZipBookmarkExtractor @Inject constructor(
 
     private fun isBookmarkEntry(entry: ZipEntry): Boolean {
         return !entry.isDirectory && entry.name.endsWith(EXPECTED_BOOKMARKS_FILENAME, ignoreCase = true)
+    }
+
+    override suspend fun extractBookmarksHtml(zipData: ByteArray): ExtractionResult {
+        return withContext(dispatchers.io()) {
+            try {
+                // Create temporary ZIP file from bytes
+                val tempZipFile = File(context.cacheDir, "temp_bookmarks_${System.currentTimeMillis()}.zip")
+                tempZipFile.writeBytes(zipData)
+                val zipUri = Uri.fromFile(tempZipFile)
+
+                try {
+                    // Extract bookmarks HTML content
+                    extractBookmarksHtml(zipUri).also {
+                        logcat(VERBOSE) { "Extracted bookmarks from byte array: $it" }
+                    }
+                } finally {
+                    // Clean up temp ZIP file
+                    tempZipFile.takeIf { it.exists() }?.delete()
+                }
+            } catch (exception: Exception) {
+                ExtractionResult.Error(exception)
+            }
+        }
     }
 
     companion object {

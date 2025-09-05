@@ -17,46 +17,78 @@
 package com.duckduckgo.autofill.impl.importing.takeout.webflow
 
 import android.annotation.SuppressLint
-import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.setFragmentResult
+import androidx.fragment.app.setFragmentResultListener
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewCompat
 import com.duckduckgo.anvil.annotations.InjectWith
 import com.duckduckgo.app.statistics.pixels.Pixel
+import com.duckduckgo.autofill.api.AutofillFragmentResultsPlugin
+import com.duckduckgo.autofill.api.BrowserAutofill
+import com.duckduckgo.autofill.api.CredentialAutofillDialogFactory
+import com.duckduckgo.autofill.api.domain.app.LoginCredentials
+import com.duckduckgo.autofill.api.domain.app.LoginTriggerType
+import com.duckduckgo.autofill.api.domain.app.LoginTriggerType.AUTOPROMPT
+import com.duckduckgo.autofill.impl.InternalCallback
 import com.duckduckgo.autofill.impl.R
+import com.duckduckgo.autofill.impl.configuration.InternalBrowserAutofillConfigurator
 import com.duckduckgo.autofill.impl.databinding.FragmentImportGoogleBookmarksWebflowBinding
-import com.duckduckgo.autofill.impl.importing.takeout.zip.TakeoutBookmarkExtractor
+import com.duckduckgo.autofill.impl.importing.gpm.webflow.GoogleImporterScriptLoader
+import com.duckduckgo.autofill.impl.importing.gpm.webflow.ImportGooglePasswordsWebFlowWebViewClient.NewPageCallback
+import com.duckduckgo.autofill.impl.importing.gpm.webflow.autofill.NoOpAutofillEventListener
+import com.duckduckgo.autofill.impl.importing.gpm.webflow.autofill.NoOpEmailProtectionInContextSignupFlowListener
+import com.duckduckgo.autofill.impl.importing.gpm.webflow.autofill.NoOpEmailProtectionUserPromptListener
+import com.duckduckgo.autofill.impl.importing.takeout.feature.BookmarkImportConfigStore
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.Command.ExitFlowAsFailure
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.Command.ExitFlowWithSuccess
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.Command.InjectCredentialsFromReauth
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.Command.NoCredentialsAvailable
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.Command.ProcessDownloadedZipData
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.Command.PromptUserToSelectFromStoredCredentials
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.ViewState.Initializing
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.ViewState.LoadingWebPage
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.ViewState.NavigatingBack
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.ViewState.ShowError
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.ViewState.ShowWebPage
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.ViewState.UserCancelledImportFlow
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarksWebFlowViewModel.ViewState.UserFinishedCannotImport
 import com.duckduckgo.autofill.impl.importing.takeout.zip.TakeoutZipDownloader
+import com.duckduckgo.autofill.impl.jsbridge.request.SupportedAutofillInputSubType
+import com.duckduckgo.autofill.impl.jsbridge.request.SupportedAutofillInputSubType.PASSWORD
+import com.duckduckgo.autofill.impl.store.ReAuthenticationDetails
 import com.duckduckgo.common.ui.DuckDuckGoFragment
 import com.duckduckgo.common.utils.DispatcherProvider
 import com.duckduckgo.common.utils.FragmentViewModelFactory
+import com.duckduckgo.common.utils.plugins.PluginPoint
 import com.duckduckgo.di.scopes.FragmentScope
-import com.duckduckgo.savedsites.api.service.ImportSavedSitesResult
-import com.duckduckgo.savedsites.api.service.SavedSitesImporter
 import com.duckduckgo.user.agent.api.UserAgentProvider
-import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import logcat.LogPriority
+import logcat.LogPriority.WARN
 import logcat.logcat
 
 @InjectWith(FragmentScope::class)
 class ImportGoogleBookmarksWebFlowFragment :
     DuckDuckGoFragment(R.layout.fragment_import_google_bookmarks_webflow),
+    NewPageCallback,
+    InternalCallback,
+    NoOpEmailProtectionInContextSignupFlowListener,
+    NoOpEmailProtectionUserPromptListener,
+    NoOpAutofillEventListener,
     ImportGoogleBookmarksWebFlowWebViewClient.NewPageCallback {
 
     @Inject
@@ -66,7 +98,16 @@ class ImportGoogleBookmarksWebFlowFragment :
     lateinit var dispatchers: DispatcherProvider
 
     @Inject
+    lateinit var credentialAutofillDialogFactory: CredentialAutofillDialogFactory
+
+    @Inject
     lateinit var pixel: Pixel
+
+    @Inject
+    lateinit var googleImporterScriptLoader: GoogleImporterScriptLoader
+
+    @Inject
+    lateinit var importBookmarkConfig: BookmarkImportConfigStore
 
     @Inject
     lateinit var viewModelFactory: FragmentViewModelFactory
@@ -75,15 +116,24 @@ class ImportGoogleBookmarksWebFlowFragment :
     lateinit var takeoutZipDownloader: TakeoutZipDownloader
 
     @Inject
-    lateinit var takeoutZipTakeoutBookmarkExtractor: TakeoutBookmarkExtractor
+    lateinit var browserAutofill: BrowserAutofill
 
     @Inject
-    lateinit var savedSitesImporter: SavedSitesImporter
+    lateinit var autofillFragmentResultListeners: PluginPoint<AutofillFragmentResultsPlugin>
+
+    @Inject
+    lateinit var browserAutofillConfigurator: InternalBrowserAutofillConfigurator
 
     private var binding: FragmentImportGoogleBookmarksWebflowBinding? = null
 
     private val viewModel by lazy {
         ViewModelProvider(requireActivity(), viewModelFactory)[ImportGoogleBookmarksWebFlowViewModel::class.java]
+    }
+
+    companion object {
+        private const val CUSTOM_FLOW_TAB_ID = "bookmark-import-webflow"
+
+        private const val SELECT_CREDENTIALS_FRAGMENT_TAG = "autofillSelectCredentialsDialog"
     }
 
     override fun onCreateView(
@@ -104,6 +154,7 @@ class ImportGoogleBookmarksWebFlowFragment :
         configureWebView()
         configureBackButtonHandler()
         observeViewState()
+        observeCommands()
         lifecycleScope.launch {
             viewModel.loadInitialWebpage()
         }
@@ -128,20 +179,65 @@ class ImportGoogleBookmarksWebFlowFragment :
             .flowWithLifecycle(lifecycle, Lifecycle.State.STARTED)
             .onEach { viewState ->
                 when (viewState) {
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.UserFinishedImportFlow -> exitFlowAsSuccess()
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.UserCancelledImportFlow -> exitFlowAsCancellation(viewState.stage)
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.UserFinishedCannotImport -> exitFlowAsError(viewState.reason)
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.LoadingWebPage -> loadFirstWebpage(viewState.url)
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.NavigatingBack -> binding?.webView?.goBack()
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.Initializing -> {
-                        // Handle initialization
-                    }
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.ShowWebPage -> {
-                        // Web page is shown, JavaScript can be injected
-                    }
-                    is ImportGoogleBookmarksWebFlowViewModel.ViewState.ShowError -> exitFlowAsError(viewState.reason)
+                    is UserCancelledImportFlow -> exitFlowAsCancellation(viewState.stage)
+                    is UserFinishedCannotImport -> exitFlowAsError(viewState.reason)
+                    is ShowError -> exitFlowAsError(viewState.reason)
+                    is LoadingWebPage -> loadFirstWebpage(viewState.url)
+                    is NavigatingBack -> binding?.webView?.goBack()
+                    is Initializing -> {}
+                    is ShowWebPage -> {}
                 }
             }.launchIn(lifecycleScope)
+    }
+
+    private fun observeCommands() {
+        viewModel.commands
+            .flowWithLifecycle(lifecycle, Lifecycle.State.STARTED)
+            .onEach { command ->
+                logcat { "Received command: ${command::class.simpleName}" }
+                when (command) {
+                    is InjectCredentialsFromReauth -> {
+                        injectReauthenticationCredentials(url = command.url, username = command.username, password = command.password)
+                    }
+                    is NoCredentialsAvailable -> {
+                        // Inject null to indicate no credentials available
+                        browserAutofill.injectCredentials(null)
+                    }
+                    is PromptUserToSelectFromStoredCredentials -> showCredentialChooserDialog(
+                        command.originalUrl,
+                        command.credentials,
+                        command.triggerType,
+                    )
+                    is ExitFlowWithSuccess -> exitFlowAsSuccess(command.importedCount)
+                    is ExitFlowAsFailure -> exitFlowAsError(command.reason)
+                    is ProcessDownloadedZipData -> handleDownloadedZipData(command.zipData)
+                }
+            }
+            .launchIn(lifecycleScope)
+    }
+
+    private suspend fun injectReauthenticationCredentials(
+        url: String?,
+        username: String?,
+        password: String?,
+    ) {
+        withContext(dispatchers.main()) {
+            binding?.webView?.let {
+                if (it.url != url) {
+                    logcat(WARN) { "WebView url has changed since autofill request; bailing" }
+                    return@withContext
+                }
+
+                val credentials = LoginCredentials(
+                    domain = url,
+                    username = username,
+                    password = password,
+                )
+
+                logcat { "Injecting re-authentication credentials" }
+                browserAutofill.injectCredentials(credentials)
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -163,16 +259,10 @@ class ImportGoogleBookmarksWebFlowFragment :
                 setSupportZoom(true)
             }
 
-            // Enable cookies for authentication
-            val cookieManager = CookieManager.getInstance()
-            cookieManager.setAcceptCookie(true)
-            cookieManager.setAcceptThirdPartyCookies(webView, true)
-
             configureDownloadInterceptor(webView)
             configureAutofill(webView)
 
             lifecycleScope.launch {
-                // bookmarkBlobConsumer.configureWebViewForBlobDownload(webView, this@ImportGoogleBookmarksWebFlowFragment)
                 configureBookmarkImportJavascript(webView)
             }
         }
@@ -182,130 +272,64 @@ class ImportGoogleBookmarksWebFlowFragment :
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
             logcat { "Download intercepted: $url, mimeType: $mimeType, contentDisposition: $contentDisposition" }
 
-            // Check if this looks like a Google Takeout bookmark export
-            when {
-                mimeType == "application/zip" || mimeType == "application/octet-stream" ||
-                    url.contains(".zip") ||
-                    url.contains("takeout.google.com") ||
-                    contentDisposition?.contains("attachment") == true -> {
-                    logcat { "Potential bookmark zip detected, starting download..." }
-                    handleBookmarkZipDownload(url, userAgent, contentDisposition, mimeType, contentLength)
-                }
-                else -> {
-                    logcat { "Non-zip download detected, ignoring. URL: $url" }
-                }
-            }
-        }
-    }
-
-    private fun handleBookmarkZipDownload(
-        url: String,
-        userAgent: String,
-        contentDisposition: String?,
-        mimeType: String,
-        contentLength: Long,
-    ) {
-        lifecycleScope.launch {
-            try {
-                // Get the current page URL as referrer for proper authentication context
-                val currentUrl = binding?.webView?.url
-                logcat { "Downloading with context - Current page: $currentUrl, Download URL: $url" }
-
-                val zipData = takeoutZipDownloader.downloadZip(url, userAgent, currentUrl)
-                handleDownloadedZipData(zipData)
-            } catch (e: Exception) {
-                logcat { "Bookmark zip download failed: ${e.message}" }
-                withContext(dispatchers.main()) {
-                    viewModel.onBookmarkError()
-                }
-            }
+            // Let ViewModel check if this is a valid import type and handle accordingly
+            val currentUrl = webView.url
+            viewModel.onDownloadDetected(
+                url = url,
+                userAgent = userAgent,
+                contentDisposition = contentDisposition,
+                mimeType = mimeType,
+                contentLength = contentLength,
+                currentUrl = currentUrl,
+            )
         }
     }
 
     private fun handleDownloadedZipData(zipData: ByteArray) {
-        lifecycleScope.launch(dispatchers.io()) {
-            var tempZipFile: File? = null
-            try {
-                logcat { "cdr Processing ${zipData.size} bytes of bookmark zip data" }
+        logcat { "cdr Processing downloaded zip data: ${zipData.size} bytes" }
+        context?.let {
+            val folderName = it.getString(R.string.autofillImportBookmarksChromeFolderName)
+            viewModel.onBookmarkZipAvailable(zipData, folderName)
+        }
+    }
 
-                // Create temp zip file and get Uri
-                tempZipFile = File(requireContext().cacheDir, "temp_takeout_${System.currentTimeMillis()}.zip")
-                tempZipFile.writeBytes(zipData)
+    private fun configureAutofill(it: WebView) {
+        lifecycleScope.launch {
+            browserAutofill.addJsInterface(
+                it,
+                this@ImportGoogleBookmarksWebFlowFragment,
+                this@ImportGoogleBookmarksWebFlowFragment,
+                this@ImportGoogleBookmarksWebFlowFragment,
+                CUSTOM_FLOW_TAB_ID,
+            )
+        }
 
-                val zipUri = Uri.fromFile(tempZipFile)
-                logcat {
-                    "cdr created temp zip file: ${tempZipFile.path}, zipUri: $zipUri, " +
-                        "size: ${tempZipFile.length()}, exists: ${tempZipFile.exists()}"
-                }
-
-                // Extract HTML content from zip
-                val extractionResult = takeoutZipTakeoutBookmarkExtractor.extractBookmarksHtml(zipUri)
-                logcat { "cdr Bookmark extraction result: $extractionResult" }
-
-                when (extractionResult) {
-                    is TakeoutBookmarkExtractor.ExtractionResult.Success -> {
-                        val tempHtmlFile = File(requireContext().cacheDir, "extracted_bookmarks_${System.currentTimeMillis()}.html")
-
-                        try {
-                            tempHtmlFile.writeText(extractionResult.bookmarkHtmlContent)
-                            val tempHtmlUri = Uri.fromFile(tempHtmlFile)
-
-                            logcat { "cdr Temp bookmark HTML file created: ${tempHtmlFile.path}, size: ${tempHtmlFile.length()}" }
-
-                            // Import using the temp file URI
-                            val importResult = savedSitesImporter.import(tempHtmlUri)
-                            when (importResult) {
-                                is ImportSavedSitesResult.Success -> {
-                                    logcat { "cdr Successfully imported ${importResult.savedSites.size} bookmarks" }
-                                    withContext(dispatchers.main()) {
-                                        viewModel.onBookmarkZipAvailable(zipData)
-                                        exitFlowAsSuccess()
-                                    }
-                                }
-                                is ImportSavedSitesResult.Error -> {
-                                    logcat(LogPriority.WARN) { "cdr Error importing bookmarks: ${importResult.exception.message}" }
-                                    withContext(dispatchers.main()) {
-                                        viewModel.onBookmarkError()
-                                    }
-                                }
-                            }
-                        } finally {
-                            // Clean up temp HTML file
-                            // tempHtmlFile.takeIf { it.exists() }?.delete()
-                            logcat { "cdr Cleaned up temp bookmark HTML file: ${tempHtmlFile.path}" }
-                        }
-                    }
-                    is TakeoutBookmarkExtractor.ExtractionResult.Error -> {
-                        logcat(LogPriority.WARN) { "cdr Error extracting bookmarks: ${extractionResult.exception.message}" }
-                        withContext(dispatchers.main()) {
-                            viewModel.onBookmarkError()
-                        }
+        autofillFragmentResultListeners.getPlugins().forEach { plugin ->
+            setFragmentResultListener(plugin.resultKey(CUSTOM_FLOW_TAB_ID)) { _, result ->
+                context?.let { ctx ->
+                    lifecycleScope.launch {
+                        plugin.processResult(
+                            result = result,
+                            context = ctx,
+                            tabId = CUSTOM_FLOW_TAB_ID,
+                            fragment = this@ImportGoogleBookmarksWebFlowFragment,
+                            autofillCallback = this@ImportGoogleBookmarksWebFlowFragment,
+                            webView = binding?.webView,
+                        )
                     }
                 }
-            } catch (e: Exception) {
-                logcat { "cdr Error processing downloaded bookmark zip: ${e.message}" }
-                withContext(dispatchers.main()) {
-                    viewModel.onBookmarkError()
-                }
-            } finally {
-                // Clean up temp zip file
-                tempZipFile?.takeIf { it.exists() }?.delete()
-                logcat { "Cleaned up temp zip file: ${tempZipFile?.path}" }
             }
         }
     }
 
-    private fun configureAutofill(webView: WebView) {
-        // TODO: Add autofill configuration for bookmark import if needed
-    }
-
     @SuppressLint("RequiresFeature")
     private suspend fun configureBookmarkImportJavascript(webView: WebView) {
-        // TODO: Add bookmark import config check when available
-        // if (importBookmarkConfig.getConfig().canInjectJavascript) {
-        //     val script = bookmarkImporterScriptLoader.getScript()
-        //     WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
-        // }
+        if (importBookmarkConfig.getConfig().canInjectJavascript) {
+            val script = googleImporterScriptLoader.getScriptForBookmarkImport()
+            WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
+        } else {
+            logcat(WARN) { "cdr Not able to inject bookmark import JavaScript" }
+        }
     }
 
     private fun initialiseToolbar() {
@@ -322,18 +346,17 @@ class ImportGoogleBookmarksWebFlowFragment :
 
     private fun getToolbar() = (activity as ImportGoogleBookmarksWebFlowActivity).binding.includeToolbar.toolbar
 
-    // Callback for WebViewClient
     override fun onPageStarted(url: String?) {
-        binding?.let {
-            // TODO: Add page start handling if needed
+        lifecycleScope.launch(dispatchers.main()) {
+            binding?.let {
+                val reauthDetails = url?.let { viewModel.getReauthData(url) } ?: ReAuthenticationDetails()
+                browserAutofillConfigurator.configureAutofillForCurrentPage(it.webView, url, reauthDetails)
+            }
         }
     }
 
     override fun onPageFinished(url: String?) {
-        binding?.let {
-            logcat { "onPageFinished: $url" }
-            // TODO: Inject bookmark export JavaScript here when available
-        }
+        // no-op
     }
 
     private fun configureBackButtonHandler() {
@@ -346,9 +369,9 @@ class ImportGoogleBookmarksWebFlowFragment :
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, onBackPressedCallback)
     }
 
-    private fun exitFlowAsSuccess() {
+    private fun exitFlowAsSuccess(importedCount: Int = 0) {
         val result = Bundle().apply {
-            putParcelable(ImportGoogleBookmarkResult.Companion.RESULT_KEY_DETAILS, ImportGoogleBookmarkResult.Success)
+            putParcelable(ImportGoogleBookmarkResult.Companion.RESULT_KEY_DETAILS, ImportGoogleBookmarkResult.Success(importedCount))
         }
         setFragmentResult(ImportGoogleBookmarkResult.Companion.RESULT_KEY, result)
     }
@@ -365,5 +388,94 @@ class ImportGoogleBookmarksWebFlowFragment :
             putParcelable(ImportGoogleBookmarkResult.Companion.RESULT_KEY_DETAILS, ImportGoogleBookmarkResult.Error(reason))
         }
         setFragmentResult(ImportGoogleBookmarkResult.Companion.RESULT_KEY, result)
+    }
+
+    private suspend fun showCredentialChooserDialog(
+        originalUrl: String,
+        credentials: List<LoginCredentials>,
+        triggerType: LoginTriggerType,
+    ) {
+        withContext(dispatchers.main()) {
+            val url = binding?.webView?.url ?: return@withContext
+            if (url != originalUrl) {
+                logcat(WARN) { "WebView url has changed since autofill request; bailing" }
+                return@withContext
+            }
+
+            val dialog = credentialAutofillDialogFactory.autofillSelectCredentialsDialog(
+                url,
+                credentials,
+                triggerType,
+                CUSTOM_FLOW_TAB_ID,
+            )
+            dialog.show(childFragmentManager, SELECT_CREDENTIALS_FRAGMENT_TAG)
+        }
+    }
+
+    override suspend fun onCredentialsAvailableToInject(
+        originalUrl: String,
+        credentials: List<LoginCredentials>,
+        triggerType: LoginTriggerType,
+    ) {
+        viewModel.onStoredCredentialsAvailable(originalUrl, credentials, triggerType, scenarioAllowsReAuthentication = false)
+    }
+
+    override suspend fun onCredentialsAvailableToInjectWithReauth(
+        originalUrl: String,
+        credentials: List<LoginCredentials>,
+        triggerType: LoginTriggerType,
+        requestSubType: SupportedAutofillInputSubType,
+    ) {
+        val reauthAllowed = requestSubType == PASSWORD && triggerType == AUTOPROMPT
+        viewModel.onStoredCredentialsAvailable(originalUrl, credentials, triggerType, reauthAllowed)
+    }
+
+    override fun noCredentialsAvailable(originalUrl: String) {
+        viewModel.onNoStoredCredentialsAvailable(originalUrl)
+    }
+
+    override suspend fun promptUserToImportPassword(originalUrl: String) {
+        logcat { "Autofill-import: we don't prompt the user to import in this flow" }
+        viewModel.onNoStoredCredentialsAvailable(originalUrl)
+    }
+
+    override suspend fun onCredentialsAvailableToSave(
+        currentUrl: String,
+        credentials: LoginCredentials,
+    ) {
+        viewModel.onCredentialsAvailableToSave(currentUrl, credentials)
+    }
+
+    override fun onShareCredentialsForAutofill(
+        originalUrl: String,
+        selectedCredentials: LoginCredentials,
+    ) {
+        if (binding?.webView?.url != originalUrl) {
+            logcat(WARN) { "WebView url has changed since autofill request; bailing" }
+            return
+        }
+
+        browserAutofill.injectCredentials(selectedCredentials)
+        viewModel.onCredentialsAutofilled(originalUrl, selectedCredentials.password)
+    }
+
+    override fun onNoCredentialsChosenForAutofill(originalUrl: String) {
+        if (binding?.webView?.url != originalUrl) {
+            logcat(WARN) { "WebView url has changed since autofill request; bailing" }
+            return
+        }
+        browserAutofill.injectCredentials(null)
+    }
+
+    override suspend fun onGeneratedPasswordAvailableToUse(
+        originalUrl: String,
+        username: String?,
+        generatedPassword: String,
+    ) {
+        // no-op, password generation not used in this flow
+    }
+
+    override fun onCredentialsSaved(savedCredentials: LoginCredentials) {
+        // no-op
     }
 }

@@ -33,7 +33,6 @@ import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import com.duckduckgo.anvil.annotations.InjectWith
-import com.duckduckgo.autofill.api.AutofillCapabilityChecker
 import com.duckduckgo.autofill.api.AutofillFragmentResultsPlugin
 import com.duckduckgo.autofill.api.BrowserAutofill
 import com.duckduckgo.autofill.api.CredentialAutofillDialogFactory
@@ -100,9 +99,6 @@ class ImportGooglePasswordsWebFlowFragment :
     lateinit var viewModelFactory: FragmentViewModelFactory
 
     @Inject
-    lateinit var autofillCapabilityChecker: AutofillCapabilityChecker
-
-    @Inject
     lateinit var credentialAutofillDialogFactory: CredentialAutofillDialogFactory
 
     @Inject
@@ -115,7 +111,7 @@ class ImportGooglePasswordsWebFlowFragment :
     lateinit var passwordBlobConsumer: GooglePasswordBlobConsumer
 
     @Inject
-    lateinit var passwordImporterScriptLoader: PasswordImporterScriptLoader
+    lateinit var googleImporterScriptLoader: GoogleImporterScriptLoader
 
     @Inject
     lateinit var browserAutofillConfigurator: InternalBrowserAutofillConfigurator
@@ -343,7 +339,7 @@ class ImportGooglePasswordsWebFlowFragment :
     @SuppressLint("RequiresFeature", "AddDocumentStartJavaScriptUsage")
     private suspend fun configurePasswordImportJavascript(webView: WebView) {
         if (importPasswordConfig.getConfig().canInjectJavascript) {
-            val script = passwordImporterScriptLoader.getScript()
+            val script = googleImporterScriptLoader.getScriptForPasswordImport()
             WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
         }
     }

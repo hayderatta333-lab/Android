@@ -42,6 +42,12 @@ class TakeoutZipBookmarkExtractorTest {
     @Before
     fun setup() {
         whenever(mockContext.contentResolver).thenReturn(mock())
+        whenever(mockContext.cacheDir).thenReturn(
+            java.io.File.createTempFile("temp", "dir").apply {
+                delete()
+                mkdirs()
+            },
+        )
     }
 
     @Test

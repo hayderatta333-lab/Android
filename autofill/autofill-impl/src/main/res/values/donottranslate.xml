@@ -26,6 +26,7 @@
     <string name="autofillManagementImportBookmarksImportFromGoogleTakeoutInstructionThree">Choose your delivery method and file format preferences</string>
     <string name="autofillManagementImportBookmarksImportFromGoogleTakeoutInstructionFour">Download the export file and we\'ll help you import your bookmarks</string>
     <string name="autofillManagementImportBookmarksImportViaGoogleTakeoutButtonText">Start Import Process</string>
+    <string name="autofillImportBookmarksChromeFolderName">Imported from Chrome</string>
 
 
 </resources>

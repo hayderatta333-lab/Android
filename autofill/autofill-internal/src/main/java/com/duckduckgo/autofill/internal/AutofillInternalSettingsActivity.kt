@@ -20,7 +20,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.widget.Toast
@@ -37,6 +36,7 @@ import com.duckduckgo.autofill.api.AutofillScreenLaunchSource.InternalDevSetting
 import com.duckduckgo.autofill.api.AutofillScreens.AutofillPasswordsManagementScreen
 import com.duckduckgo.autofill.api.domain.app.LoginCredentials
 import com.duckduckgo.autofill.api.email.EmailManager
+import com.duckduckgo.autofill.impl.R as autofillR
 import com.duckduckgo.autofill.impl.configuration.AutofillJavascriptEnvironmentConfiguration
 import com.duckduckgo.autofill.impl.email.incontext.store.EmailProtectionInContextDataStore
 import com.duckduckgo.autofill.impl.engagement.store.AutofillEngagementRepository
@@ -54,8 +54,11 @@ import com.duckduckgo.autofill.impl.importing.gpm.webflow.ImportGooglePasswordRe
 import com.duckduckgo.autofill.impl.importing.gpm.webflow.ImportGooglePasswordResult.Error
 import com.duckduckgo.autofill.impl.importing.gpm.webflow.ImportGooglePasswordResult.Success
 import com.duckduckgo.autofill.impl.importing.gpm.webflow.ImportGooglePasswordResult.UserCancelled
+import com.duckduckgo.autofill.impl.importing.takeout.processor.TakeoutBookmarkImporter
 import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmark.AutofillImportViaGoogleTakeoutScreen
+import com.duckduckgo.autofill.impl.importing.takeout.webflow.ImportGoogleBookmarkResult
 import com.duckduckgo.autofill.impl.importing.takeout.zip.TakeoutBookmarkExtractor
+import com.duckduckgo.autofill.impl.importing.takeout.zip.TakeoutBookmarkExtractor.ExtractionResult
 import com.duckduckgo.autofill.impl.reporting.AutofillSiteBreakageReportingDataStore
 import com.duckduckgo.autofill.impl.store.InternalAutofillStore
 import com.duckduckgo.autofill.impl.store.NeverSavedSiteRepository
@@ -77,9 +80,8 @@ import com.duckduckgo.di.scopes.ActivityScope
 import com.duckduckgo.feature.toggles.api.Toggle
 import com.duckduckgo.navigation.api.GlobalActivityStarter
 import com.duckduckgo.savedsites.api.service.ImportSavedSitesResult
-import com.duckduckgo.savedsites.api.service.SavedSitesImporter
+import com.duckduckgo.savedsites.api.service.SavedSitesImporter.ImportFolder
 import com.google.android.material.snackbar.Snackbar
-import java.io.File
 import java.text.SimpleDateFormat
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
@@ -153,7 +155,7 @@ class AutofillInternalSettingsActivity : DuckDuckGoActivity() {
     lateinit var inBrowserImportPromoPreviousPromptsStore: InternalInBrowserPromoStore
 
     @Inject
-    lateinit var savedSitesImporter: SavedSitesImporter
+    lateinit var takeoutBookmarkImporter: TakeoutBookmarkImporter
 
     @Inject
     lateinit var takeoutZipTakeoutBookmarkExtractor: TakeoutBookmarkExtractor
@@ -176,37 +178,31 @@ class AutofillInternalSettingsActivity : DuckDuckGoActivity() {
                     logcat { "cdr Bookmark extraction result: $extractionResult" }
 
                     when (extractionResult) {
-                        is TakeoutBookmarkExtractor.ExtractionResult.Success -> {
-                            val tempFile = File(cacheDir, "extracted_bookmarks_${System.currentTimeMillis()}.html")
-                            var tempUri: Uri? = null
-
-                            try {
-                                tempFile.writeText(extractionResult.bookmarkHtmlContent)
-                                tempUri = Uri.fromFile(tempFile)
-
-                                // Import using the temp file URI
-                                val importResult = savedSitesImporter.import(tempUri)
-                                when (importResult) {
-                                    is ImportSavedSitesResult.Success -> {
-                                        logcat { "cdr Successfully imported ${importResult.savedSites.size} bookmarks" }
-                                        "Imported ${importResult.savedSites.size} bookmarks".showSnackbar()
-                                    }
-                                    is ImportSavedSitesResult.Error -> {
-                                        logcat(LogPriority.WARN) { "cdr Error importing bookmarks: ${importResult.exception.message}" }
-                                        "Could not import bookmarks".showSnackbar()
-                                    }
-                                }
-                            } finally {
-                                // Clean up temp file
-                                tempFile.takeIf { it.exists() }?.delete()
-                                logcat { "cdr Cleaned up temp bookmark file: ${tempFile.path}" }
-                            }
-                        }
-                        is TakeoutBookmarkExtractor.ExtractionResult.Error -> {
+                        is ExtractionResult.Success -> onBookmarksExtracted(extractionResult)
+                        is ExtractionResult.Error -> {
                             logcat(LogPriority.WARN) { "cdr Error extracting bookmarks: ${extractionResult.exception.message}" }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private suspend fun onBookmarksExtracted(extractionResult: ExtractionResult.Success) {
+        when (
+            val importResult = takeoutBookmarkImporter.importBookmarks(
+                htmlContent = extractionResult.bookmarkHtmlContent,
+                destination = ImportFolder.Folder(getString(autofillR.string.autofillImportBookmarksChromeFolderName)),
+            )
+        ) {
+            is ImportSavedSitesResult.Success -> {
+                logcat { "cdr Successfully imported ${importResult.savedSites.size} bookmarks" }
+                "Imported ${importResult.savedSites.size} bookmarks".showSnackbar()
+            }
+
+            is ImportSavedSitesResult.Error -> {
+                logcat(LogPriority.WARN) { "cdr Error importing bookmarks: ${importResult.exception.message}" }
+                "Could not import bookmarks".showSnackbar()
             }
         }
     }
@@ -258,13 +254,20 @@ class AutofillInternalSettingsActivity : DuckDuckGoActivity() {
         logcat { "onActivityResult for Google Takeout bookmark import flow. resultCode=${result.resultCode}" }
 
         if (result.resultCode == RESULT_OK) {
-            result.data?.let {
-                // when (IntentCompat.getParcelableExtra(it, RESULT_KEY_DETAILS, ImportGooglePasswordResult::class.java)) {
-                //     is Success -> observePasswordInputUpdates()
-                //     is Error -> FAILED_IMPORT_GENERIC_ERROR.showSnackbar()
-                //     is UserCancelled, null -> {
-                //     }
-                // }
+            result.data?.let { intent ->
+                when (
+                    val bookmarkResult = IntentCompat.getParcelableExtra(
+                        intent,
+                        ImportGoogleBookmarkResult.RESULT_KEY_DETAILS,
+                        ImportGoogleBookmarkResult::class.java,
+                    )
+                ) {
+                    is ImportGoogleBookmarkResult.Success -> {
+                        "Successfully imported ${bookmarkResult.importedCount} bookmarks".showSnackbar()
+                    }
+                    is ImportGoogleBookmarkResult.Error -> "Failed to import bookmarks".showSnackbar()
+                    is ImportGoogleBookmarkResult.UserCancelled, null -> {}
+                }
             }
         }
     }

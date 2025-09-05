@@ -18,6 +18,8 @@ package com.duckduckgo.autofill.impl.importing.takeout.zip
 
 import android.webkit.CookieManager
 import com.duckduckgo.common.utils.DispatcherProvider
+import com.duckduckgo.di.scopes.AppScope
+import com.squareup.anvil.annotations.ContributesBinding
 import dagger.Lazy
 import java.io.IOException
 import javax.inject.Inject
@@ -28,64 +30,59 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-class TakeoutZipDownloader @Inject constructor(
-    @Named("nonCaching") private val okHttpClient: Lazy<OkHttpClient>,
-    private val dispatchers: DispatcherProvider,
-) {
-
+interface TakeoutZipDownloader {
     suspend fun downloadZip(
         url: String,
-        userAgent: String? = null,
-        referrerUrl: String? = null,
+        userAgent: String,
+    ): ByteArray
+}
+
+@ContributesBinding(AppScope::class)
+class RealTakeoutZipDownloader @Inject constructor(
+    @Named("nonCaching") private val okHttpClient: Lazy<OkHttpClient>,
+    private val dispatchers: DispatcherProvider,
+) : TakeoutZipDownloader {
+
+    override suspend fun downloadZip(
+        url: String,
+        userAgent: String,
     ): ByteArray = withContext(dispatchers.io()) {
-        logcat { "Starting bookmark zip download from: $url" }
+        logcat { "Starting Google Takeout zip download from: $url" }
 
-        val requestBuilder = Request.Builder().url(url)
-        userAgent?.let { requestBuilder.addHeader("User-Agent", it) }
-
-        // Extract cookies from WebView's CookieManager for this URL
-        val cookieManager = CookieManager.getInstance()
-        val cookies = cookieManager.getCookie(url)
-        if (cookies != null) {
-            requestBuilder.addHeader("Cookie", cookies)
-            logcat { "Added cookies to request: ${cookies.substring(0, minOf(100, cookies.length))}..." }
-        } else {
-            logcat { "No cookies found for URL: $url" }
-        }
-
-        // Add referrer if available for proper authentication context
-        referrerUrl?.let {
-            requestBuilder.addHeader("Referer", it)
-            logcat { "Added referrer: $it" }
-        }
-
-        // Add common headers that might be expected for authenticated requests
-        requestBuilder.addHeader("Accept", "application/zip,application/octet-stream,*/*")
-        requestBuilder.addHeader("Accept-Language", "en-US,en;q=0.9")
-        requestBuilder.addHeader("Accept-Encoding", "gzip, deflate, br")
-        requestBuilder.addHeader("Sec-Fetch-Dest", "document")
-        requestBuilder.addHeader("Sec-Fetch-Mode", "navigate")
-        requestBuilder.addHeader("Sec-Fetch-Site", "same-origin")
-        requestBuilder.addHeader("Upgrade-Insecure-Requests", "1")
-
-        val request = requestBuilder.build()
+        val request = constructRequestBuilder(url, userAgent).build()
 
         okHttpClient.get().newCall(request).execute().use { response ->
             if (response.isSuccessful) {
                 processSuccessfulResponse(response)
             } else {
-                throw IOException("Bookmark zip download failed: HTTP ${response.code}: ${response.message}")
+                throw IOException("Google Takeout zip download failed: HTTP ${response.code}: ${response.message}")
             }
         }
     }
 
+    private fun constructRequestBuilder(
+        url: String,
+        userAgent: String,
+    ): Request.Builder {
+        val requestBuilder = Request.Builder().url(url)
+            .addHeader(HEADER_USER_AGENT, userAgent)
+
+        // Extract cookies from WebView's CookieManager for this URL
+        val cookies = CookieManager.getInstance().getCookie(url)
+        if (cookies != null) {
+            requestBuilder.addHeader(HEADER_COOKIE, cookies)
+        }
+
+        return requestBuilder
+    }
+
     private fun processSuccessfulResponse(response: Response): ByteArray {
         val zipData = response.body?.bytes()
-        return if (zipData != null) {
-            logcat { "Bookmark zip downloaded successfully: ${zipData.size} bytes" }
-            zipData
-        } else {
-            throw IOException("Bookmark zip download failed: Empty response body")
-        }
+        return zipData ?: throw IOException("Google Takeout zip download failed: Empty response body")
+    }
+
+    companion object {
+        private const val HEADER_USER_AGENT = "User-Agent"
+        private const val HEADER_COOKIE = "Cookie"
     }
 }
