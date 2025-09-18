@@ -34,6 +34,7 @@ import com.duckduckgo.common.ui.viewbinding.viewBinding
 import com.duckduckgo.common.utils.FragmentViewModelFactory
 import com.duckduckgo.common.utils.plugins.ActivePluginPoint
 import com.duckduckgo.di.scopes.FragmentScope
+import com.duckduckgo.duckchat.api.inputscreen.InputScreenActivityParams
 import com.duckduckgo.duckchat.impl.R
 import com.duckduckgo.duckchat.impl.databinding.FragmentSearchTabBinding
 import com.duckduckgo.duckchat.impl.inputscreen.autocomplete.BrowserAutoCompleteSuggestionsAdapter
@@ -44,6 +45,7 @@ import com.duckduckgo.duckchat.impl.inputscreen.ui.command.SearchCommand.ShowRem
 import com.duckduckgo.duckchat.impl.inputscreen.ui.view.BottomBlurView
 import com.duckduckgo.duckchat.impl.inputscreen.ui.viewmodel.InputScreenViewModel
 import com.duckduckgo.navigation.api.GlobalActivityStarter
+import com.duckduckgo.navigation.api.getActivityParams
 import com.duckduckgo.newtabpage.api.NewTabPagePlugin
 import javax.inject.Inject
 import kotlinx.coroutines.flow.launchIn
@@ -81,7 +83,9 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
     }
 
     private fun configureBottomBlur() {
-        if (VERSION.SDK_INT >= 33) {
+        val params = requireActivity().intent.getActivityParams(InputScreenActivityParams::class.java)
+        val omnibarPosition = false // params?.omnibarPosition ?: true
+        if (VERSION.SDK_INT >= 33 && omnibarPosition) {
             // TODO: Handle overscroll when blurring
             binding.autoCompleteSuggestionsList.overScrollMode = OVER_SCROLL_NEVER
 
@@ -114,6 +118,8 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
     private fun configureAutoComplete() {
         val context = context ?: return
         binding.autoCompleteSuggestionsList.layoutManager = LinearLayoutManager(context)
+        // todo lp autoCompleteSuggestionsList change padding depending on mode, if bottom then there should be no bottom padding
+        //  otherwise when scrolling up we can scroll until there's a sizeable space
         autoCompleteSuggestionsAdapter = BrowserAutoCompleteSuggestionsAdapter(
             immediateSearchClickListener = {
                 viewModel.userSelectedAutocomplete(it)
@@ -139,7 +145,7 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
     private fun configureObservers() {
         viewModel.visibilityState.onEach {
             binding.autoCompleteSuggestionsList.isVisible = it.autoCompleteSuggestionsVisible
-            binding.bottomFadeContainer.isVisible = it.autoCompleteSuggestionsVisible
+            binding.bottomFadeContainer.isVisible = it.autoCompleteSuggestionsVisible && false
 
             if (!it.autoCompleteSuggestionsVisible) {
                 viewModel.autoCompleteSuggestionsGone()
