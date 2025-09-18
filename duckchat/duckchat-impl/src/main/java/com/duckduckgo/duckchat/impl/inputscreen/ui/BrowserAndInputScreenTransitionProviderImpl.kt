@@ -50,11 +50,19 @@ class BrowserAndInputScreenTransitionProviderImpl @Inject constructor(
 ) : BrowserAndInputScreenTransitionProvider {
 
     override fun getBrowserEnterAnimation(isTopOmnibar: Boolean): Int {
-        return if (VERSION.SDK_INT >= 33 && isTopOmnibar) {
+        return if (VERSION.SDK_INT >= 33) {
             if (appTheme.isLightModeEnabled()) {
-                R.anim.slide_in_from_bottom_fade_in_light
+                if (isTopOmnibar) {
+                    R.anim.slide_in_from_bottom_fade_in_light
+                } else {
+                    R.anim.fade_in_light
+                }
             } else {
-                R.anim.slide_in_from_bottom_fade_in_dark
+                if (isTopOmnibar) {
+                    R.anim.slide_in_from_bottom_fade_in_dark
+                } else {
+                    R.anim.fade_in_dark
+                }
             }
         } else {
             R.anim.fade_in
@@ -62,11 +70,19 @@ class BrowserAndInputScreenTransitionProviderImpl @Inject constructor(
     }
 
     override fun getBrowserExitAnimation(isTopOmnibar: Boolean): Int {
-        return if (VERSION.SDK_INT >= 33 && isTopOmnibar) {
+        return if (VERSION.SDK_INT >= 33) {
             if (appTheme.isLightModeEnabled()) {
-                R.anim.slide_out_to_bottom_fade_out_light
+                if (isTopOmnibar) {
+                    R.anim.slide_out_to_bottom_fade_out_light
+                } else {
+                    R.anim.fade_out_light
+                }
             } else {
-                R.anim.slide_out_to_bottom_fade_out_dark
+                if (isTopOmnibar) {
+                    R.anim.slide_out_to_bottom_fade_out_dark
+                } else {
+                    R.anim.fade_out_dark
+                }
             }
         } else {
             R.anim.fade_out

@@ -16,5 +16,5 @@
   -->
 
 <resources>
-    <integer name="input_screen_slide_animation_duration_ms">2000</integer>
+    <integer name="input_screen_slide_animation_duration_ms">200</integer>
 </resources>
