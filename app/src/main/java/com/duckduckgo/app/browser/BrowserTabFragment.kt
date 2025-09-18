@@ -1101,7 +1101,7 @@ class BrowserTabFragment :
     private fun launchInputScreen(query: String) {
         val intent = globalActivityStarter.startIntent(
             requireContext(),
-            InputScreenActivityParams(query = query),
+            InputScreenActivityParams(query = query, omnibarPosition = true),
         )
         val enterTransition = browserAndInputScreenTransitionProvider.getInputScreenEnterAnimation()
         val exitTransition = browserAndInputScreenTransitionProvider.getBrowserExitAnimation()

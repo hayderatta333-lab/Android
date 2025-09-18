@@ -21,8 +21,8 @@
     android:layout_height="match_parent"
     android:clipChildren="false">
 
-    <com.duckduckgo.duckchat.impl.inputscreen.ui.view.InputModeWidget
-        android:id="@+id/inputModeWidget"
+    <FrameLayout
+        android:id="@+id/inputModeWidgetContainerTop"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:elevation="1dp"
@@ -41,7 +41,7 @@
         android:maxHeight="180dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/inputModeWidget"
+        app:layout_constraintTop_toBottomOf="@id/inputModeWidgetContainerTop"
         app:srcCompat="@drawable/logo_full" />
 
     <androidx.viewpager2.widget.ViewPager2
@@ -50,10 +50,10 @@
         android:layout_height="0dp"
         android:layout_marginHorizontal="@dimen/inputScreenMarginHorizontal"
         android:clipToPadding="false"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/inputModeWidgetContainerBottom"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/inputModeWidget" />
+        app:layout_constraintTop_toBottomOf="@id/inputModeWidgetContainerTop" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/actionSend"
@@ -106,5 +106,14 @@
         app:rippleColor="?attr/daxColorRipple"
         app:srcCompat="@drawable/ic_microphone_24"
         app:tint="?attr/daxColorPrimaryIcon" />
+
+    <FrameLayout
+        android:id="@+id/inputModeWidgetContainerBottom"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:elevation="1dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -50,6 +50,7 @@ import com.duckduckgo.duckchat.impl.inputscreen.ui.command.InputFieldCommand
 import com.duckduckgo.duckchat.impl.inputscreen.ui.state.SubmitButtonIcon.SEARCH
 import com.duckduckgo.duckchat.impl.inputscreen.ui.state.SubmitButtonIcon.SEND
 import com.duckduckgo.duckchat.impl.inputscreen.ui.tabs.InputScreenPagerAdapter
+import com.duckduckgo.duckchat.impl.inputscreen.ui.view.InputModeWidget
 import com.duckduckgo.duckchat.impl.inputscreen.ui.viewmodel.InputScreenViewModel
 import com.duckduckgo.duckchat.impl.inputscreen.ui.viewmodel.InputScreenViewModel.InputScreenViewModelFactory
 import com.duckduckgo.duckchat.impl.inputscreen.ui.viewmodel.InputScreenViewModel.InputScreenViewModelProviderFactory
@@ -89,9 +90,11 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
 
     private val binding: FragmentInputScreenBinding by viewBinding()
 
+    private lateinit var inputModeWidget: InputModeWidget
+
     private val pageChangeCallback = object : OnPageChangeCallback() {
         override fun onPageSelected(position: Int) {
-            binding.inputModeWidget.selectTab(position)
+            inputModeWidget.selectTab(position)
         }
     }
 
@@ -100,9 +103,18 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        inputModeWidget = InputModeWidget(requireContext())
+
         val params = requireActivity().intent.getActivityParams(InputScreenActivityParams::class.java)
         params?.query?.let { query ->
-            binding.inputModeWidget.provideInitialText(query)
+            inputModeWidget.provideInitialText(query)
+        }
+        val omnibarPosition = false // params?.omnibarPosition ?: true
+
+        if (omnibarPosition) {
+            binding.inputModeWidgetContainerTop.addView(inputModeWidget)
+        } else {
+            binding.inputModeWidgetContainerBottom.addView(inputModeWidget)
         }
 
         configureViewPager()
@@ -110,13 +122,13 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         configureVoice()
         configureObservers()
 
-        binding.inputModeWidget.init()
+        inputModeWidget.init()
 
         requireActivity().onBackPressedDispatcher.addCallback(
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    val query = binding.inputModeWidget.text
+                    val query = inputModeWidget.text
                     val data = Intent().putExtra(InputScreenActivityResultParams.CANCELED_DRAFT_PARAM, query)
                     requireActivity().setResult(Activity.RESULT_CANCELED, data)
                     exitInputScreen()
@@ -126,14 +138,14 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
 
         binding.actionSend.setOnClickListener {
             // todo remove round-tripping through the input mode widget - actions should go directly to the view model
-            binding.inputModeWidget.submitMessage()
+            inputModeWidget.submitMessage()
             viewModel.onSendButtonClicked()
         }
-        binding.inputModeWidget.inputField.post {
-            showKeyboard(binding.inputModeWidget.inputField)
+        inputModeWidget.inputField.post {
+            showKeyboard(inputModeWidget.inputField)
         }
         binding.actionNewLine.setOnClickListener {
-            binding.inputModeWidget.printNewLine()
+            inputModeWidget.printNewLine()
             pixel.fire(DuckChatPixelName.DUCK_CHAT_EXPERIMENTAL_OMNIBAR_FLOATING_RETURN_PRESSED)
         }
 
@@ -150,7 +162,7 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         viewModel.inputFieldCommand.onEach { command ->
             when (command) {
                 is InputFieldCommand.SelectAll -> {
-                    binding.inputModeWidget.selectAllText()
+                    inputModeWidget.selectAllText()
                 }
             }
         }.launchIn(lifecycleScope)
@@ -164,7 +176,7 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         }.launchIn(lifecycleScope)
 
         viewModel.inputFieldState.onEach { inputBoxState ->
-            binding.inputModeWidget.canExpand = inputBoxState.canExpand
+            inputModeWidget.canExpand = inputBoxState.canExpand
         }.launchIn(lifecycleScope)
 
         viewModel.visibilityState.onEach {
@@ -179,8 +191,8 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
 
     private fun processCommand(command: Command) {
         when (command) {
-            is UserSubmittedQuery -> binding.inputModeWidget.submitMessage(command.query)
-            is EditWithSelectedQuery -> binding.inputModeWidget.text = command.query
+            is UserSubmittedQuery -> inputModeWidget.submitMessage(command.query)
+            is EditWithSelectedQuery -> inputModeWidget.text = command.query
             is SwitchToTab -> {
                 val data = Intent().putExtra(InputScreenActivityResultParams.TAB_ID_PARAM, command.tabId)
                 requireActivity().setResult(InputScreenActivityResultCodes.SWITCH_TO_TAB_REQUESTED, data)
@@ -188,8 +200,8 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
             }
             is SubmitSearch -> submitSearchQuery(command.query)
             is SubmitChat -> submitChatQuery(command.query)
-            is ShowKeyboard -> showKeyboard(binding.inputModeWidget.inputField)
-            is HideKeyboard -> hideKeyboard(binding.inputModeWidget.inputField)
+            is ShowKeyboard -> showKeyboard(inputModeWidget.inputField)
+            is HideKeyboard -> hideKeyboard(inputModeWidget.inputField)
         }
     }
 
@@ -199,7 +211,7 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         binding.viewPager.registerOnPageChangeCallback(pageChangeCallback)
     }
 
-    private fun configureOmnibar() = with(binding.inputModeWidget) {
+    private fun configureOmnibar() = with(inputModeWidget) {
         onSearchSent = { query ->
             viewModel.onSearchSubmitted(query)
         }
@@ -212,7 +224,7 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         onSearchSelected = {
             binding.viewPager.setCurrentItem(0, true)
             viewModel.onSearchSelected()
-            viewModel.onSearchInputTextChanged(binding.inputModeWidget.text)
+            viewModel.onSearchInputTextChanged(inputModeWidget.text)
             binding.ddgLogo.apply {
                 setImageResource(com.duckduckgo.mobile.android.R.drawable.logo_full)
                 isVisible = viewModel.visibilityState.value.showSearchLogo
@@ -221,7 +233,7 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         onChatSelected = {
             binding.viewPager.setCurrentItem(1, true)
             viewModel.onChatSelected()
-            viewModel.onChatInputTextChanged(binding.inputModeWidget.text)
+            viewModel.onChatInputTextChanged(inputModeWidget.text)
             binding.ddgLogo.apply {
                 setImageResource(R.drawable.logo_full_ai)
                 val showChatLogo = viewModel.visibilityState.value.showChatLogo
@@ -269,7 +281,7 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         voiceSearchLauncher.registerResultsCallback(this, requireActivity(), BROWSER) {
             when (it) {
                 is VoiceRecognitionSuccess -> {
-                    binding.inputModeWidget.submitMessage(it.result)
+                    inputModeWidget.submitMessage(it.result)
                 }
                 is SearchCancelled -> {}
                 is VoiceSearchDisabled -> {
@@ -283,7 +295,7 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
     }
 
     private fun exitInputScreen() {
-        hideKeyboard(binding.inputModeWidget.inputField)
+        hideKeyboard(inputModeWidget.inputField)
         requireActivity().supportFinishAfterTransition()
     }
 
