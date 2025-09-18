@@ -117,13 +117,6 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
 
     private fun configureNewTabPage() {
         // TODO: fix favorites click source to "focused state" instead of "new tab page"
-        binding.newTabContainerScrollView.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            topMargin = if (omnibarPosition == OmnibarPosition.TOP) {
-                resources.getDimensionPixelSize(R.dimen.inputScreenContentTopOffset)
-            } else {
-                0
-            }
-        }
         lifecycleScope.launch {
             newTabPagePlugins.getPlugins().firstOrNull()?.let { plugin ->
                 val newTabPageView = plugin.getView(requireContext(), showLogo = false) { hasContent ->

@@ -68,7 +68,6 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/inputScreenOmnibarCardMarginHorizontal"
         android:layout_marginTop="@dimen/omnibarCardMarginTop"
-        android:layout_marginBottom="@dimen/omnibarCardMarginBottom"
         app:strokeColor="?attr/daxColorAccentBlue"
         app:strokeWidth="@dimen/omnibarOutlineWidth"
         app:cardElevation="0dp"
@@ -121,4 +120,13 @@
         </LinearLayout>
 
     </com.google.android.material.card.MaterialCardView>
+
+    <Space
+        android:id="@+id/bottomSpacer"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/omnibarCardMarginBottom"
+        app:layout_constraintTop_toBottomOf="@id/inputModeWidgetCard"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
 </merge>
