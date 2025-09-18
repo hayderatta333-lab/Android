@@ -49,8 +49,8 @@ class BrowserAndInputScreenTransitionProviderImpl @Inject constructor(
     private val appTheme: AppTheme,
 ) : BrowserAndInputScreenTransitionProvider {
 
-    override fun getBrowserEnterAnimation(): Int {
-        return if (VERSION.SDK_INT >= 33) {
+    override fun getBrowserEnterAnimation(isTopOmnibar: Boolean): Int {
+        return if (VERSION.SDK_INT >= 33 && isTopOmnibar) {
             if (appTheme.isLightModeEnabled()) {
                 R.anim.slide_in_from_bottom_fade_in_light
             } else {
@@ -61,8 +61,8 @@ class BrowserAndInputScreenTransitionProviderImpl @Inject constructor(
         }
     }
 
-    override fun getBrowserExitAnimation(): Int {
-        return if (VERSION.SDK_INT >= 33) {
+    override fun getBrowserExitAnimation(isTopOmnibar: Boolean): Int {
+        return if (VERSION.SDK_INT >= 33 && isTopOmnibar) {
             if (appTheme.isLightModeEnabled()) {
                 R.anim.slide_out_to_bottom_fade_out_light
             } else {
@@ -73,16 +73,16 @@ class BrowserAndInputScreenTransitionProviderImpl @Inject constructor(
         }
     }
 
-    override fun getInputScreenEnterAnimation(): Int {
-        return if (VERSION.SDK_INT >= 33) {
+    override fun getInputScreenEnterAnimation(isTopOmnibar: Boolean): Int {
+        return if (VERSION.SDK_INT >= 33 && isTopOmnibar) {
             R.anim.slide_in_from_top_fade_in
         } else {
             R.anim.fade_in
         }
     }
 
-    override fun getInputScreenExitAnimation(): Int {
-        return if (VERSION.SDK_INT >= 33) {
+    override fun getInputScreenExitAnimation(isTopOmnibar: Boolean): Int {
+        return if (VERSION.SDK_INT >= 33 && isTopOmnibar) {
             R.anim.slide_out_to_top_fade_out
         } else {
             R.anim.fade_out

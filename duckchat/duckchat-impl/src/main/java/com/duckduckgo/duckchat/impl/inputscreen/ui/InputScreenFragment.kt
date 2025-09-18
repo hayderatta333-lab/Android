@@ -109,9 +109,9 @@ class InputScreenFragment : DuckDuckGoFragment(R.layout.fragment_input_screen) {
         params?.query?.let { query ->
             inputModeWidget.provideInitialText(query)
         }
-        val omnibarPosition = false // params?.omnibarPosition ?: true
+        val isTopOmnibar = params?.isTopOmnibar ?: true
 
-        if (omnibarPosition) {
+        if (isTopOmnibar) {
             binding.inputModeWidgetContainerTop.addView(inputModeWidget)
         } else {
             binding.inputModeWidgetContainerBottom.addView(inputModeWidget)

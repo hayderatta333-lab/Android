@@ -16,12 +16,16 @@
 
 package com.duckduckgo.duckchat.impl.inputscreen.ui.tabs
 
+import android.content.Context
 import android.os.Build.VERSION
 import android.os.Bundle
 import android.view.View
 import android.view.View.OVER_SCROLL_NEVER
 import android.view.ViewTreeObserver
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.isVisible
+import androidx.core.view.marginTop
+import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -38,7 +42,7 @@ import com.duckduckgo.duckchat.api.inputscreen.InputScreenActivityParams
 import com.duckduckgo.duckchat.impl.R
 import com.duckduckgo.duckchat.impl.databinding.FragmentSearchTabBinding
 import com.duckduckgo.duckchat.impl.inputscreen.autocomplete.BrowserAutoCompleteSuggestionsAdapter
-import com.duckduckgo.duckchat.impl.inputscreen.autocomplete.OmnibarPosition.TOP
+import com.duckduckgo.duckchat.impl.inputscreen.autocomplete.OmnibarPosition
 import com.duckduckgo.duckchat.impl.inputscreen.ui.command.SearchCommand
 import com.duckduckgo.duckchat.impl.inputscreen.ui.command.SearchCommand.RestoreAutoCompleteScrollPosition
 import com.duckduckgo.duckchat.impl.inputscreen.ui.command.SearchCommand.ShowRemoveSearchSuggestionDialog
@@ -70,6 +74,17 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
 
     private val binding: FragmentSearchTabBinding by viewBinding()
 
+    private lateinit var omnibarPosition: OmnibarPosition
+
+    override fun onAttach(context: Context) {
+        super.onAttach(context)
+        omnibarPosition = if (requireActivity().intent.getActivityParams(InputScreenActivityParams::class.java)?.isTopOmnibar != false) {
+            OmnibarPosition.TOP
+        } else {
+            OmnibarPosition.BOTTOM
+        }
+    }
+
     override fun onViewCreated(
         view: View,
         savedInstanceState: Bundle?,
@@ -83,9 +98,7 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
     }
 
     private fun configureBottomBlur() {
-        val params = requireActivity().intent.getActivityParams(InputScreenActivityParams::class.java)
-        val omnibarPosition = false // params?.omnibarPosition ?: true
-        if (VERSION.SDK_INT >= 33 && omnibarPosition) {
+        if (VERSION.SDK_INT >= 33 && omnibarPosition == OmnibarPosition.TOP) {
             // TODO: Handle overscroll when blurring
             binding.autoCompleteSuggestionsList.overScrollMode = OVER_SCROLL_NEVER
 
@@ -104,6 +117,13 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
 
     private fun configureNewTabPage() {
         // TODO: fix favorites click source to "focused state" instead of "new tab page"
+        binding.newTabContainerScrollView.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            topMargin = if (omnibarPosition == OmnibarPosition.TOP) {
+                resources.getDimensionPixelSize(R.dimen.inputScreenContentTopOffset)
+            } else {
+                0
+            }
+        }
         lifecycleScope.launch {
             newTabPagePlugins.getPlugins().firstOrNull()?.let { plugin ->
                 val newTabPageView = plugin.getView(requireContext(), showLogo = false) { hasContent ->
@@ -137,7 +157,7 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
             autoCompleteLongPressClickListener = {
                 viewModel.userLongPressedAutocomplete(it)
             },
-            omnibarPosition = TOP,
+            omnibarPosition = omnibarPosition,
         )
         binding.autoCompleteSuggestionsList.adapter = autoCompleteSuggestionsAdapter
     }

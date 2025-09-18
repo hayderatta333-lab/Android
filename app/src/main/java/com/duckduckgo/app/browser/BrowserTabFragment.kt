@@ -148,6 +148,7 @@ import com.duckduckgo.app.browser.omnibar.Omnibar.OmnibarTextState
 import com.duckduckgo.app.browser.omnibar.Omnibar.ViewMode
 import com.duckduckgo.app.browser.omnibar.OmnibarItemPressedListener
 import com.duckduckgo.app.browser.omnibar.QueryOrigin
+import com.duckduckgo.app.browser.omnibar.model.OmnibarPosition
 import com.duckduckgo.app.browser.omnibar.model.OmnibarPosition.BOTTOM
 import com.duckduckgo.app.browser.omnibar.model.OmnibarPosition.TOP
 import com.duckduckgo.app.browser.print.PrintDocumentAdapterFactory
@@ -1099,12 +1100,13 @@ class BrowserTabFragment :
     }
 
     private fun launchInputScreen(query: String) {
+        val isTopOmnibar = omnibar.omnibarPosition == TOP
         val intent = globalActivityStarter.startIntent(
             requireContext(),
-            InputScreenActivityParams(query = query, omnibarPosition = true),
+            InputScreenActivityParams(query = query, isTopOmnibar = isTopOmnibar),
         )
-        val enterTransition = browserAndInputScreenTransitionProvider.getInputScreenEnterAnimation()
-        val exitTransition = browserAndInputScreenTransitionProvider.getBrowserExitAnimation()
+        val enterTransition = browserAndInputScreenTransitionProvider.getInputScreenEnterAnimation(isTopOmnibar)
+        val exitTransition = browserAndInputScreenTransitionProvider.getBrowserExitAnimation(isTopOmnibar)
         val options = ActivityOptionsCompat.makeCustomAnimation(
             requireActivity(),
             enterTransition,

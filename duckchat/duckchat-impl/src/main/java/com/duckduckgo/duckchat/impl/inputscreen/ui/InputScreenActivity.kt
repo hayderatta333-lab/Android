@@ -29,6 +29,7 @@ import com.duckduckgo.duckchat.api.inputscreen.InputScreenActivityParams
 import com.duckduckgo.duckchat.impl.R
 import com.duckduckgo.duckchat.impl.inputscreen.ui.metrics.discovery.InputScreenDiscoveryFunnel
 import com.duckduckgo.duckchat.impl.pixel.DuckChatPixelName
+import com.duckduckgo.navigation.api.getActivityParams
 import javax.inject.Inject
 
 @InjectWith(ActivityScope::class)
@@ -64,8 +65,10 @@ class InputScreenActivity : DuckDuckGoActivity() {
     }
 
     private fun applyExitTransition() {
-        val enterTransition = browserAndInputScreenTransitionProvider.getBrowserEnterAnimation()
-        val exitTransition = browserAndInputScreenTransitionProvider.getInputScreenExitAnimation()
+        val params = intent.getActivityParams(InputScreenActivityParams::class.java)
+        val isTopOmnibar = params?.isTopOmnibar ?: true
+        val enterTransition = browserAndInputScreenTransitionProvider.getBrowserEnterAnimation(isTopOmnibar)
+        val exitTransition = browserAndInputScreenTransitionProvider.getInputScreenExitAnimation(isTopOmnibar)
 
         if (VERSION.SDK_INT >= 34) {
             overrideActivityTransition(

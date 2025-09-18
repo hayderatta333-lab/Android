@@ -27,7 +27,7 @@ import com.duckduckgo.navigation.api.GlobalActivityStarter
  */
 data class InputScreenActivityParams(
     val query: String,
-    val omnibarPosition: Boolean,
+    val isTopOmnibar: Boolean,
 ) : GlobalActivityStarter.ActivityParams
 
 /**
