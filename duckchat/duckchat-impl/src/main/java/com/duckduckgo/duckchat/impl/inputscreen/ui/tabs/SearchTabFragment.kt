@@ -129,9 +129,11 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
     private fun configureAutoComplete() {
         val context = context ?: return
         binding.autoCompleteSuggestionsList.layoutManager = LinearLayoutManager(context)
-        binding.autoCompleteSuggestionsList.addItemDecoration(RecyclerBottomSpacingDecoration(resources.getDimensionPixelSize(R.dimen.inputScreenAutocompleteListBottomSpace)))
-        // todo lp autoCompleteSuggestionsList change padding depending on mode, if bottom then there should be no bottom padding
-        //  otherwise when scrolling up we can scroll until there's a sizeable space
+        if (omnibarPosition == OmnibarPosition.TOP) {
+            val spacing = resources.getDimensionPixelSize(R.dimen.inputScreenAutocompleteListBottomSpace)
+            val decoration = RecyclerBottomSpacingDecoration(spacing)
+            binding.autoCompleteSuggestionsList.addItemDecoration(decoration)
+        }
         autoCompleteSuggestionsAdapter = BrowserAutoCompleteSuggestionsAdapter(
             immediateSearchClickListener = {
                 viewModel.userSelectedAutocomplete(it)
