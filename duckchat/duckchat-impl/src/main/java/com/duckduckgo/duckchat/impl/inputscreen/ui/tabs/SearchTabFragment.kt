@@ -22,10 +22,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.View.OVER_SCROLL_NEVER
 import android.view.ViewTreeObserver
-import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.isVisible
-import androidx.core.view.marginTop
-import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -47,6 +44,7 @@ import com.duckduckgo.duckchat.impl.inputscreen.ui.command.SearchCommand
 import com.duckduckgo.duckchat.impl.inputscreen.ui.command.SearchCommand.RestoreAutoCompleteScrollPosition
 import com.duckduckgo.duckchat.impl.inputscreen.ui.command.SearchCommand.ShowRemoveSearchSuggestionDialog
 import com.duckduckgo.duckchat.impl.inputscreen.ui.view.BottomBlurView
+import com.duckduckgo.duckchat.impl.inputscreen.ui.view.RecyclerBottomSpacingDecoration
 import com.duckduckgo.duckchat.impl.inputscreen.ui.viewmodel.InputScreenViewModel
 import com.duckduckgo.navigation.api.GlobalActivityStarter
 import com.duckduckgo.navigation.api.getActivityParams
@@ -131,6 +129,7 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
     private fun configureAutoComplete() {
         val context = context ?: return
         binding.autoCompleteSuggestionsList.layoutManager = LinearLayoutManager(context)
+        binding.autoCompleteSuggestionsList.addItemDecoration(RecyclerBottomSpacingDecoration(resources.getDimensionPixelSize(R.dimen.inputScreenAutocompleteListBottomSpace)))
         // todo lp autoCompleteSuggestionsList change padding depending on mode, if bottom then there should be no bottom padding
         //  otherwise when scrolling up we can scroll until there's a sizeable space
         autoCompleteSuggestionsAdapter = BrowserAutoCompleteSuggestionsAdapter(
@@ -158,7 +157,7 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
     private fun configureObservers() {
         viewModel.visibilityState.onEach {
             binding.autoCompleteSuggestionsList.isVisible = it.autoCompleteSuggestionsVisible
-            binding.bottomFadeContainer.isVisible = it.autoCompleteSuggestionsVisible && false
+            binding.bottomFadeContainer.isVisible = it.autoCompleteSuggestionsVisible && omnibarPosition == OmnibarPosition.TOP // todo lp add to view model?
 
             if (!it.autoCompleteSuggestionsVisible) {
                 viewModel.autoCompleteSuggestionsGone()
@@ -232,3 +231,4 @@ class SearchTabFragment : DuckDuckGoFragment(R.layout.fragment_search_tab) {
         layoutManager.scrollToPositionWithOffset(position, offset)
     }
 }
+

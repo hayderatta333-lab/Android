@@ -23,4 +23,5 @@
     <dimen name="inputScreenContentTopOffset">12dp</dimen>
     <dimen name="inputScreenOmnibarCardMarginHorizontal">@dimen/omnibarCardMarginHorizontal</dimen>
     <dimen name="inputScreenMarginHorizontal">0dp</dimen>
+    <dimen name="inputScreenAutocompleteListBottomSpace">64dp</dimen>
 </resources>
